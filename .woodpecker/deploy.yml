@@ -18,3 +18,9 @@ steps:
       - "[ -n \"$IMAGE_TAG\" ] || (echo 'IMAGE_TAG not set — refusing to deploy'; exit 1)"
       - "kubectl -n tuya-bridge set image deployment/tuya-bridge tuya-bridge=${IMAGE_NAME}:${IMAGE_TAG}"
       - "kubectl -n tuya-bridge rollout status deployment/tuya-bridge --timeout=300s"
+      # The saksii-poller CronJob (suspended while its watering controller is
+      # offline) runs the app image too. It gets the new tag once the app has
+      # rolled out, so a run starts from a pinned image that each node pulls
+      # once (infra stacks/tuya-bridge keeps it as CI_SETS_IMAGE; at its
+      # 5-minute schedule, :latest pulled 288 times a day).
+      - "kubectl -n tuya-bridge set image cronjob/saksii-poller saksii-poller=${IMAGE_NAME}:${IMAGE_TAG}"
