@@ -9,6 +9,7 @@ import tinytuya
 
 from prometheus_exporter import collect_metrics
 from slack import send_message
+from status_cache import StatusCache
 from tuya_http import ensure_token, install_request_timeout
 
 # --- Logging ---
@@ -34,6 +35,11 @@ HEALTH_STALE_AFTER = int(os.getenv("HEALTH_STALE_AFTER", "300"))
 # leave a wide margin while still failing well inside the worker timeout.
 TUYA_CONNECT_TIMEOUT = int(os.getenv("TUYA_CONNECT_TIMEOUT", "3"))
 TUYA_READ_TIMEOUT = int(os.getenv("TUYA_READ_TIMEOUT", "10"))
+
+# How long a device's Tuya status is reused by every endpoint that reads it.
+# Home Assistant polls these endpoints every 30-60 s and nothing it does needs
+# fresher data; a command clears its device so a change shows at once.
+STATUS_CACHE_TTL = int(os.getenv("STATUS_CACHE_TTL", "30"))
 
 if not (TINYTUYA_API_KEY and TINYTUYA_API_SECRET):
     log.error("Missing TINYTUYA_API_KEY or TINYTUYA_API_SECRET environment variables.")
@@ -80,6 +86,21 @@ def _tuya_probe_loop() -> None:
 
 
 threading.Thread(target=_tuya_probe_loop, daemon=True, name="tuya-probe").start()
+
+# One cache per process: gunicorn runs a single worker (see Dockerfile) so every
+# request thread shares it.
+status_cache = StatusCache(ttl=STATUS_CACHE_TTL)
+
+
+def read_status(device_id: str):
+    """A device's Tuya status, from Tuya at most once per STATUS_CACHE_TTL."""
+
+    def fetch():
+        log.info("Tuya getstatus %s", device_id)
+        ensure_token(cloud)
+        return cloud.getstatus(device_id)
+
+    return status_cache.get(device_id, fetch)
 
 # --- Flask app ---
 app = Flask(__name__)
@@ -130,8 +151,7 @@ def list_devices():
 def device_status(device_id):
     check_auth()
     try:
-        ensure_token(cloud)
-        status = cloud.getstatus(device_id)
+        status = read_status(device_id)
         return jsonify({"success": True, "status": status})
     except Exception as e:
         log.exception("Failed to get status for %s", device_id)
@@ -171,7 +191,11 @@ def device_commands(device_id):
     try:
         log.info(f"Handling {commands} for {device_id}")
         ensure_token(cloud)
-        res = cloud.sendcommand(device_id, payload)
+        try:
+            res = cloud.sendcommand(device_id, payload)
+        finally:
+            # Even a failed or timed-out command may have reached the device.
+            status_cache.invalidate(device_id)
         # Success is log-only; only failures post to Slack (2026-07-02 rule).
         log.info(f"Successfully handled {commands} for {device_id}: {res}")
         return jsonify({"success": True, "result": res})
@@ -185,7 +209,7 @@ def device_commands(device_id):
 @app.route("/metrics/<device_id>", methods=["GET"])
 def metrics(device_id):
     check_auth()
-    updated_registry = collect_metrics(cloud, device_id)
+    updated_registry = collect_metrics(read_status, device_id)
 
     result = generate_latest(updated_registry)
     return result
@@ -194,7 +218,7 @@ def metrics(device_id):
 @app.route("/json/<device_id>", methods=["GET"])
 def collect_json(device_id):
     check_auth()
-    registry = collect_metrics(cloud, device_id)
+    registry = collect_metrics(read_status, device_id)
     metrics = {}
     for metric in registry.collect():
         for sample in metric.samples:

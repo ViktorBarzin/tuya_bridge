@@ -12,14 +12,14 @@ class _StubMetrics(MetricsDefinition):
     def metrics_schema(self):
         return {}
 
-    def collect(self):  # pragma: no cover - not exercised by these tests
+    def collect(self, result):  # pragma: no cover - not exercised by these tests
         return self.registry
 
 
 def _extract(result):
     """Run _extract_datapoints against a fresh registry; return (gauge, data)."""
     registry = CollectorRegistry()
-    stub = _StubMetrics(registry=registry, cloud=None, device_id="dev")
+    stub = _StubMetrics(registry=registry, device_id="dev")
     data = stub._extract_datapoints(result)
     return registry.get_sample_value("tuya_cloud_up"), data
 

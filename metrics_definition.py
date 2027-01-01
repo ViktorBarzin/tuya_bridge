@@ -12,7 +12,6 @@ from prometheus_client import (
 )
 from abc import abstractmethod
 
-import tinytuya
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("tuya-bridge")
@@ -93,7 +92,6 @@ def _is_auth_error(result: Any) -> bool:
 @dataclass
 class MetricsDefinition(ABC):
     registry: CollectorRegistry
-    cloud: tinytuya.Cloud
     device_id: str
 
     @property
@@ -101,7 +99,8 @@ class MetricsDefinition(ABC):
     def metrics_schema(self) -> dict[str, Gauge]: ...
 
     @abstractmethod
-    def collect(self) -> CollectorRegistry: ...
+    def collect(self, result: Any) -> CollectorRegistry:
+        """Fill the registry from a Tuya getstatus response."""
 
     def _extract_datapoints(self, result: Any) -> list | None:
         """Validate a Tuya Cloud response and emit the tuya_cloud_up gauge.
@@ -182,8 +181,7 @@ class AutomaticTransferSwitch(MetricsDefinition):
         return metrics
 
     @override
-    def collect(self) -> CollectorRegistry:
-        result = self.cloud.getstatus(self.device_id)
+    def collect(self, result: Any) -> CollectorRegistry:
         data = self._extract_datapoints(result)
         if data is None:
             return self.registry
@@ -343,8 +341,7 @@ class Fuse(MetricsDefinition):
     """
 
     @override
-    def collect(self) -> CollectorRegistry:
-        result = self.cloud.getstatus(self.device_id)
+    def collect(self, result: Any) -> CollectorRegistry:
         data = self._extract_datapoints(result)
         if data is None:
             return self.registry
@@ -627,8 +624,7 @@ class Thermostat(MetricsDefinition):
     """
 
     @override
-    def collect(self) -> CollectorRegistry:
-        result = self.cloud.getstatus(self.device_id)
+    def collect(self, result: Any) -> CollectorRegistry:
         data = self._extract_datapoints(result)
         if data is None:
             return self.registry

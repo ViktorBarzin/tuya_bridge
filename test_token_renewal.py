@@ -154,30 +154,28 @@ class ApiRecoversTest(unittest.TestCase):
         self.assertEqual(self.cloud.renewals, 1)
 
 
-class StatusMetrics:
-    def __init__(self, registry: object, cloud: StuckCloud, device_id: str) -> None:
-        self.cloud = cloud
-        self.device_id = device_id
-
-    def collect(self) -> object:
-        return self.cloud.getstatus(self.device_id)
-
-
 class CollectMetricsRecoversTest(unittest.TestCase):
     def setUp(self) -> None:
-        prometheus_exporter.cache.clear()
-        self.addCleanup(prometheus_exporter.cache.clear)
+        self.api = import_api()
 
     def test_collect_metrics_recovers(self) -> None:
         cloud = StuckCloud()
 
-        with mock.patch.dict(
+        with mock.patch.object(self.api, "cloud", cloud), mock.patch.dict(
             prometheus_exporter.device_id_to_metrics, {"dev": StatusMetrics}
         ):
-            result = prometheus_exporter.collect_metrics(cloud, "dev")
+            result = prometheus_exporter.collect_metrics(self.api.read_status, "dev")
 
         self.assertEqual(result, {"success": True, "result": True})
         self.assertEqual(cloud.renewals, 1)
+
+
+class StatusMetrics:
+    def __init__(self, registry: object, device_id: str) -> None:
+        pass
+
+    def collect(self, result: object) -> object:
+        return result
 
 
 if __name__ == "__main__":
