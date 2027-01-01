@@ -40,6 +40,9 @@ TUYA_READ_TIMEOUT = int(os.getenv("TUYA_READ_TIMEOUT", "10"))
 # Home Assistant polls these endpoints every 30-60 s and nothing it does needs
 # fresher data; a command clears its device so a change shows at once.
 STATUS_CACHE_TTL = int(os.getenv("STATUS_CACHE_TTL", "30"))
+# Seconds after a command during which reads of that device are not cached,
+# because Tuya's status may not show the command yet (see status_cache.py).
+STATUS_SETTLE_SECONDS = int(os.getenv("STATUS_SETTLE_SECONDS", "5"))
 
 if not (TINYTUYA_API_KEY and TINYTUYA_API_SECRET):
     log.error("Missing TINYTUYA_API_KEY or TINYTUYA_API_SECRET environment variables.")
@@ -89,7 +92,7 @@ threading.Thread(target=_tuya_probe_loop, daemon=True, name="tuya-probe").start(
 
 # One cache per process: gunicorn runs a single worker (see Dockerfile) so every
 # request thread shares it.
-status_cache = StatusCache(ttl=STATUS_CACHE_TTL)
+status_cache = StatusCache(ttl=STATUS_CACHE_TTL, settle=STATUS_SETTLE_SECONDS)
 
 
 def read_status(device_id: str):

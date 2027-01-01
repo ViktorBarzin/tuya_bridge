@@ -115,6 +115,25 @@ class StatusCacheTest(unittest.TestCase):
 
         self.assertEqual(len(calls), 1)
 
+    def test_reads_right_after_a_command_are_not_kept(self) -> None:
+        # Tuya's status shows a command ~2 s after it succeeds (measured
+        # 1.5-1.8 s), so a read inside the settle window may be stale.
+        now = [0.0]
+        cache = StatusCache(ttl=30, settle=5, clock=lambda: now[0])
+        fetch = mock.Mock(return_value=OK)
+
+        cache.invalidate("dev")
+        now[0] = 1.0
+        cache.get("dev", fetch)
+        now[0] = 3.0
+        cache.get("dev", fetch)
+        now[0] = 5.0
+        cache.get("dev", fetch)
+        now[0] = 6.0
+        cache.get("dev", fetch)
+
+        self.assertEqual(fetch.call_count, 3)
+
     def test_invalidation_during_a_fetch_discards_its_result(self) -> None:
         cache = StatusCache(ttl=30)
         fetch = mock.Mock(return_value=OK)
